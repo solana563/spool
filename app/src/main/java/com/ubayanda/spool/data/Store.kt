@@ -1,0 +1,73 @@
+package com.ubayanda.spool.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import java.time.LocalDate
+
+/** Per-game tuning. scale = render resolution percent, fps = cap (0 = no override). */
+data class Profile(val performanceMode: Boolean = true, val scale: Int = 100, val fps: Int = 0)
+
+enum class Option(val title: String, val detail: String, val needsShizuku: Boolean, val default: Boolean) {
+    DND("Do Not Disturb", "Silences notifications and calls. Alarms and game audio still play.", false, true),
+    REJECT_CALLS("Reject calls", "Hangs up incoming calls so they can't interrupt. Off by default.", false, false),
+    SYNC("Pause account sync", "Stops background sync while you play.", false, true),
+    BATTERY_SAVER("Force battery saver off", "Also turns off adaptive power saving.", true, true),
+    REFRESH("Lock max refresh rate", "Holds the screen at its highest Hz.", true, true),
+    KILL_APPS("Clear background apps", "Closes cached apps to free memory.", true, true),
+    SCANNING("Stop Wi-Fi and Bluetooth scanning", "Reduces ping spikes caused by location scans.", true, true),
+}
+
+class Store(context: Context) {
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences("spool", Context.MODE_PRIVATE)
+
+    fun enabled(option: Option) = prefs.getBoolean("opt_${option.name}", option.default)
+    fun setEnabled(option: Option, on: Boolean) = prefs.edit().putBoolean("opt_${option.name}", on).apply()
+
+    fun profile(pkg: String) = Profile(
+        prefs.getBoolean("perf_$pkg", true),
+        prefs.getInt("scale_$pkg", 100),
+        prefs.getInt("fps_$pkg", 0),
+    )
+
+    fun saveProfile(pkg: String, p: Profile) = prefs.edit()
+        .putBoolean("perf_$pkg", p.performanceMode)
+        .putInt("scale_$pkg", p.scale)
+        .putInt("fps_$pkg", p.fps)
+        .apply()
+
+    var added: Set<String>
+        get() = prefs.getStringSet("added", emptySet())!!.toSet()
+        set(v) = prefs.edit().putStringSet("added", v).apply()
+
+    var hidden: Set<String>
+        get() = prefs.getStringSet("hidden", emptySet())!!.toSet()
+        set(v) = prefs.edit().putStringSet("hidden", v).apply()
+
+    var lastPlayed: String?
+        get() = prefs.getString("last", null)
+        set(v) = prefs.edit().putString("last", v).apply()
+
+    val playDays: Set<String> get() = prefs.getStringSet("days", emptySet())!!.toSet()
+
+    fun markPlayedToday() {
+        val cutoff = LocalDate.now().minusDays(30).toString()
+        val days = playDays.filter { it >= cutoff }.toSet() + LocalDate.now().toString()
+        prefs.edit().putStringSet("days", days).apply()
+    }
+
+    // ---- Session snapshot: written before anything changes, so it survives process death ----
+
+    var sessionActive: Boolean
+        get() = prefs.getBoolean("session", false)
+        set(v) { prefs.edit().putBoolean("session", v).commit() }
+
+    var sessionGame: String?
+        get() = prefs.getString("session_game", null)
+        set(v) { prefs.edit().putString("session_game", v).commit() }
+
+    fun remember(key: String, value: String) { prefs.edit().putString("snap_$key", value).commit() }
+    fun recall(key: String): String? = prefs.getString("snap_$key", null)
+    fun forget(key: String) { prefs.edit().remove("snap_$key").commit() }
+    fun snapshotKeys(): List<String> = prefs.all.keys.filter { it.startsWith("snap_") }.map { it.removePrefix("snap_") }
+}
