@@ -13,6 +13,7 @@ import android.os.IBinder
 import com.ubayanda.spool.MainActivity
 import com.ubayanda.spool.R
 import com.ubayanda.spool.data.Store
+import com.ubayanda.spool.net.NetworkMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,18 +25,22 @@ import kotlinx.coroutines.launch
 class BoostService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var watcher: Job? = null
+    private var readout: Job? = null
+    private var monitoring = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
         if (intent?.action == ACTION_END) {
+            readout?.cancel()
             watcher?.cancel()
             scope.launch {
                 BoostEngine.restore(this@BoostService)
                 stopSelf()
             }
         } else {
+            showNetwork()
             watch()
         }
         return START_NOT_STICKY
@@ -60,8 +65,28 @@ class BoostService : Service() {
                     break
                 }
             }
+            readout?.cancel()
             BoostEngine.restore(this@BoostService)
             stopSelf()
+        }
+    }
+
+    /** Live ping in the session notification, refreshed every few seconds. */
+    private fun showNetwork() {
+        if (!monitoring) {
+            monitoring = true
+            NetworkMonitor.acquire(this)
+        }
+        readout?.cancel()
+        readout = scope.launch {
+            while (true) {
+                delay(3000)
+                val net = NetworkMonitor.state.value.internet
+                val ping = net.averageMs ?: continue
+                getSystemService(NotificationManager::class.java).notify(
+                    1, notification("Ping $ping ms · jitter ${net.jitterMs ?: 0} ms · loss ${net.lossPercent}%")
+                )
+            }
         }
     }
 
@@ -70,21 +95,7 @@ class BoostService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Gaming session", NotificationManager.IMPORTANCE_LOW)
         )
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-        )
-        val end = PendingIntent.getService(
-            this, 1, Intent(this, BoostService::class.java).setAction(ACTION_END),
-            PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("𝙎𝙥𝙤𝙤𝙡 boost is on")
-            .setContentText("End it to restore your settings")
-            .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "End boost", end).build())
-            .setOngoing(true)
-            .build()
+        val notification = notification("End it to restore your settings")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -92,8 +103,28 @@ class BoostService : Service() {
         }
     }
 
+    private fun notification(text: String): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val end = PendingIntent.getService(
+            this, 1, Intent(this, BoostService::class.java).setAction(ACTION_END),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("𝙎𝙥𝙤𝙤𝙡 boost is on")
+            .setContentText(text)
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "End boost", end).build())
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+    }
+
     override fun onDestroy() {
         scope.cancel()
+        if (monitoring) NetworkMonitor.release()
         super.onDestroy()
     }
 

@@ -37,26 +37,11 @@ import com.ubayanda.spool.data.Option
 import com.ubayanda.spool.data.PlayStat
 import com.ubayanda.spool.data.PlayStats
 import com.ubayanda.spool.data.Store
+import com.ubayanda.spool.net.NetworkMonitor
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.time.DayOfWeek
 import java.time.LocalDate
-
-/** Round-trip time of a TCP connect, in ms. */
-private suspend fun ping(): Long? = withContext(Dispatchers.IO) {
-    try {
-        Socket().use {
-            val start = System.nanoTime()
-            it.connect(InetSocketAddress("1.1.1.1", 443), 1500)
-            (System.nanoTime() - start) / 1_000_000
-        }
-    } catch (e: Exception) {
-        null
-    }
-}
 
 @Composable
 fun HomeScreen(
@@ -71,13 +56,7 @@ fun HomeScreen(
     onTab: (Tab) -> Unit,
 ) {
     val context = LocalContext.current
-    var latency by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            latency = ping()
-            delay(5000)
-        }
-    }
+    val network by NetworkMonitor.state.collectAsState()
     val saver = remember(tick) { (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode }
     val dnd = remember(tick) {
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
@@ -105,7 +84,7 @@ fun HomeScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Orb(if (saver) "ON" else "OFF", "saver", if (saver) Orange else Lime)
                 Orb(if (dnd) "ON" else "OFF", "quiet", Pink)
-                Orb(latency?.toString() ?: "--", "ms ping", Card)
+                Orb(network.internet.lastMs?.toString() ?: "--", "ms ping", Card)
             }
         }
         if (active) item {

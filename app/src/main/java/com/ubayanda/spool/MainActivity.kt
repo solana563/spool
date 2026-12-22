@@ -16,6 +16,7 @@ import com.ubayanda.spool.boost.ShizukuShell
 import com.ubayanda.spool.data.Game
 import com.ubayanda.spool.data.Games
 import com.ubayanda.spool.data.Store
+import com.ubayanda.spool.net.NetworkMonitor
 import com.ubayanda.spool.ui.SpoolApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -87,8 +88,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        NetworkMonitor.acquire(this)
+    }
+
     override fun onStop() {
         super.onStop()
+        NetworkMonitor.release()
         if (store.sessionActive) wentToGame = true
     }
 

@@ -19,13 +19,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ubayanda.spool.R
 import com.ubayanda.spool.data.Game
 import com.ubayanda.spool.data.Games
 import com.ubayanda.spool.data.Store
 
-enum class Tab { GAMES, BOOST, SETUP }
+enum class Tab { GAMES, NETWORK, BOOST, SETUP }
 
 @Composable
 fun SpoolApp(
@@ -55,6 +58,7 @@ fun SpoolApp(
                     onEndSession = onEndSession,
                     onTab = { tab = it },
                 )
+                Tab.NETWORK -> NetworkScreen()
                 Tab.BOOST -> BoostScreen(store, tick, onChanged)
                 Tab.SETUP -> SetupScreen(tick, onChanged)
             }
@@ -68,12 +72,13 @@ fun SpoolApp(
                 GlassBox(shape = CircleShape, color = Color(0xEE222222)) {
                     Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(
-                            Tab.GAMES to Icons.Filled.Home,
-                            Tab.BOOST to Icons.Filled.Star,
-                            Tab.SETUP to Icons.Filled.Settings,
+                            Tab.GAMES to rememberVectorPainter(Icons.Filled.Home),
+                            Tab.NETWORK to painterResource(R.drawable.ic_network),
+                            Tab.BOOST to rememberVectorPainter(Icons.Filled.Star),
+                            Tab.SETUP to rememberVectorPainter(Icons.Filled.Settings),
                         ).forEach { (item, icon) ->
                             GlassBox(
-                                Modifier.size(width = 68.dp, height = 48.dp),
+                                Modifier.size(width = 58.dp, height = 48.dp),
                                 color = if (tab == item) Glass else Color.Transparent,
                                 onClick = { tab = item },
                             ) { Icon(icon, item.name, tint = if (tab == item) Orange else Color.White) }
