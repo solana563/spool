@@ -24,12 +24,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ubayanda.spool.R
 import com.ubayanda.spool.boost.ShizukuShell
 import com.ubayanda.spool.data.Game
 import com.ubayanda.spool.data.Option
+import com.ubayanda.spool.data.PlayStat
+import com.ubayanda.spool.data.PlayStats
 import com.ubayanda.spool.data.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -79,6 +85,9 @@ fun HomeScreen(
     }
     val shizuku = remember(tick) { ShizukuShell.state() }
     val active = remember(tick) { store.sessionActive }
+    val stats by produceState(emptyMap<String, PlayStat>(), tick, library) {
+        value = withContext(Dispatchers.IO) { PlayStats.load(context, store, library.map { it.pkg }) }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 14.dp),
@@ -86,7 +95,11 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Label("SPOOL", Modifier.fillMaxWidth().wrapContentWidth(), size = 30.sp, bold = true)
+            Label(
+                "𝙎𝙥𝙤𝙤𝙡",
+                Modifier.fillMaxWidth().wrapContentWidth().clearAndSetSemantics { contentDescription = "Spool" },
+                size = 34.sp,
+            )
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -100,7 +113,7 @@ fun HomeScreen(
                 Label("Boost is on. Tap to end and restore", Modifier.padding(14.dp), color = Ink, bold = true)
             }
         }
-        item { Featured(featured, onPlay, onOptions, onAdd) }
+        item { Featured(featured, featured?.let { stats[it.pkg] }, onPlay, onOptions, onAdd) }
         item { WeekCard(store, tick, onAdd) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -127,7 +140,7 @@ fun HomeScreen(
         item { Label("Library  ${library.size}", Modifier.padding(top = 8.dp), size = 20.sp, bold = true) }
         items(library.chunked(3)) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { game -> Tile(game, Modifier.weight(1f), onPlay, onOptions) }
+                row.forEach { game -> Tile(game, stats[game.pkg], Modifier.weight(1f), onPlay, onOptions) }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
@@ -149,7 +162,7 @@ private fun Orb(value: String, caption: String, color: Color) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Featured(game: Game?, onPlay: (Game) -> Unit, onOptions: (Game) -> Unit, onAdd: () -> Unit) {
+private fun Featured(game: Game?, stat: PlayStat?, onPlay: (Game) -> Unit, onOptions: (Game) -> Unit, onAdd: () -> Unit) {
     val shape = RoundedCornerShape(28.dp)
     // Tint the card with the colour from the middle-top of the game's icon.
     val tint = remember(game?.pkg) {
@@ -175,7 +188,9 @@ private fun Featured(game: Game?, onPlay: (Game) -> Unit, onOptions: (Game) -> U
         Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
             GlassBox {
                 Label(
-                    if (game == null) "No games found" else "Tap to boost and play",
+                    if (game == null) "No games found"
+                    else listOfNotNull(stat?.hours, stat?.lastPlayed).joinToString("  ·  ")
+                        .ifEmpty { "Tap to boost and play" },
                     Modifier.padding(horizontal = 12.dp, vertical = 5.dp), size = 12.sp,
                 )
             }
@@ -187,14 +202,22 @@ private fun Featured(game: Game?, onPlay: (Game) -> Unit, onOptions: (Game) -> U
 
 @Composable
 private fun WeekCard(store: Store, tick: Int, onAdd: () -> Unit) {
-    val played = remember(tick) { store.playDays }
     val today = LocalDate.now()
+    val played = remember(tick, today) { store.playDays }
+    val streak = remember(played, today) { streakDays(played, today) }
     val monday = today.with(DayOfWeek.MONDAY)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Card).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Label("Play week", size = 17.sp, bold = true)
-                Label("orange is today, green is played", size = 12.sp, color = Muted)
+                Label(
+                    when {
+                        streak.isEmpty() -> "Play today to start a streak"
+                        today.toString() !in streak -> "${streak.size} day streak. Play today to keep it"
+                        else -> "${streak.size} day streak"
+                    },
+                    size = 12.sp, color = if (streak.isEmpty()) Muted else Orange,
+                )
             }
             GlassBox(Modifier.size(44.dp), color = Lime, onClick = onAdd) {
                 Icon(Icons.Filled.Add, "Add game", tint = Ink)
@@ -204,23 +227,46 @@ private fun WeekCard(store: Store, tick: Int, onAdd: () -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             (0L..6L).forEach { i ->
                 val day = monday.plusDays(i)
+                val key = day.toString()
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Label(day.dayOfWeek.name.take(1), size = 12.sp, color = Muted)
+                    Label(
+                        day.dayOfWeek.name.take(1), size = 12.sp,
+                        color = if (day == today) Orange else Muted,
+                    )
                     Spacer(Modifier.height(4.dp))
-                    val color = when {
-                        day == today -> Orange
-                        day.toString() in played -> Lime
-                        else -> Ink
-                    }
                     Box(
-                        Modifier.size(38.dp).clip(CircleShape).background(color)
-                            .border(1.dp, GlassEdge, CircleShape),
+                        Modifier.size(38.dp).clip(CircleShape).background(Ink)
+                            .border(
+                                if (day == today) 2.dp else 1.dp,
+                                if (day == today) Orange else GlassEdge, CircleShape,
+                            ),
                         contentAlignment = Alignment.Center,
-                    ) { Label("${day.dayOfMonth}", color = if (color == Ink) Color.White else Ink) }
+                    ) {
+                        if (key in played) {
+                            // Lit flame for the current streak, grey for an older one.
+                            Image(
+                                painterResource(if (key in streak) R.drawable.ic_flame else R.drawable.ic_flame_off),
+                                "Played", Modifier.size(26.dp),
+                            )
+                        } else {
+                            Label("${day.dayOfMonth}")
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/** Consecutive played days ending today, or yesterday if today has not been played yet. */
+private fun streakDays(played: Set<String>, today: LocalDate): Set<String> {
+    var day = if (today.toString() in played) today else today.minusDays(1)
+    val days = mutableSetOf<String>()
+    while (day.toString() in played) {
+        days += day.toString()
+        day = day.minusDays(1)
+    }
+    return days
 }
 
 @Composable
@@ -235,7 +281,7 @@ private fun Half(title: String, status: String, color: Color, modifier: Modifier
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Tile(game: Game, modifier: Modifier, onPlay: (Game) -> Unit, onOptions: (Game) -> Unit) {
+private fun Tile(game: Game, stat: PlayStat?, modifier: Modifier, onPlay: (Game) -> Unit, onOptions: (Game) -> Unit) {
     Column(
         modifier.clip(RoundedCornerShape(22.dp)).background(Card)
             .combinedClickable(onClick = { onPlay(game) }, onLongClick = { onOptions(game) })
@@ -248,5 +294,11 @@ private fun Tile(game: Game, modifier: Modifier, onPlay: (Game) -> Unit, onOptio
             game.label, Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally),
             size = 12.sp, maxLines = 1,
         )
+        listOf(stat?.hours ?: "", stat?.lastPlayed ?: "Not played").forEach { line ->
+            Label(
+                line, Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally),
+                size = 10.sp, color = Muted, maxLines = 1,
+            )
+        }
     }
 }

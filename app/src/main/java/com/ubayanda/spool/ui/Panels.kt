@@ -30,6 +30,7 @@ import com.ubayanda.spool.boost.BoostEngine
 import com.ubayanda.spool.boost.ShizukuShell
 import com.ubayanda.spool.data.Game
 import com.ubayanda.spool.data.Option
+import com.ubayanda.spool.data.PlayStats
 import com.ubayanda.spool.data.Profile
 import com.ubayanda.spool.data.Store
 
@@ -54,6 +55,16 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
+private fun switchColors() = SwitchDefaults.colors(
+    checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+    checkedTrackColor = Orange,
+    checkedBorderColor = Orange,
+    uncheckedThumbColor = Muted,
+    uncheckedTrackColor = Card2,
+    uncheckedBorderColor = Card2,
+)
+
+@Composable
 fun BoostScreen(store: Store, tick: Int, onChanged: () -> Unit) {
     val ready = remember(tick) { ShizukuShell.state() == ShizukuShell.State.READY }
     Page("Boost") {
@@ -66,7 +77,7 @@ fun BoostScreen(store: Store, tick: Int, onChanged: () -> Unit) {
                         Label(option.detail, size = 12.sp, color = Muted)
                         if (option.needsShizuku && !ready) Label("Needs Shizuku", size = 12.sp, color = Orange)
                     }
-                    Switch(on, { on = it; store.setEnabled(option, it); onChanged() })
+                    Switch(on, { on = it; store.setEnabled(option, it); onChanged() }, colors = switchColors())
                 }
             }
         }
@@ -120,8 +131,14 @@ fun SetupScreen(tick: Int, onChanged: () -> Unit) {
             if (shizuku == ShizukuShell.State.NEEDS_PERMISSION) "Allow" else null,
         ) { ShizukuShell.requestPermission() }
 
+        Step(
+            "4. Usage access (optional)",
+            "Shows hours played for each game. The data stays on your phone.",
+            remember(tick) { PlayStats.hasAccess(context) }, "Grant",
+        ) { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+
         if (Build.VERSION.SDK_INT >= 29) Step(
-            "4. Call rejection (optional)",
+            "5. Call rejection (optional)",
             "Needs the call screening role, plus contacts so calls from saved numbers are caught too.", calls, "Enable",
         ) {
             val manager = context.getSystemService(Context.ROLE_SERVICE) as RoleManager
@@ -175,7 +192,10 @@ fun GameSheet(
             Label("These need Shizuku. A game can ignore or block them.", size = 12.sp, color = Muted)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Label("Performance mode", Modifier.weight(1f))
-                Switch(profile.performanceMode, { update(profile.copy(performanceMode = it)) })
+                Switch(
+                    profile.performanceMode, { update(profile.copy(performanceMode = it)) },
+                    colors = switchColors(),
+                )
             }
             Label("Render resolution (lower = more FPS, Android 13+)")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

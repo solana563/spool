@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
             runCatching { BoostService.start(this@MainActivity) }
             store.lastPlayed = game.pkg
             store.markPlayedToday()
+            store.markLaunch(game.pkg)
             wentToGame = false
             try {
                 startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

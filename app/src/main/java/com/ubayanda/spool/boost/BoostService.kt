@@ -79,7 +79,7 @@ class BoostService : Service() {
         )
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Spool boost is on")
+            .setContentTitle("𝙎𝙥𝙤𝙤𝙡 boost is on")
             .setContentText("End it to restore your settings")
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "End boost", end).build())

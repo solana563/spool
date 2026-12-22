@@ -48,10 +48,14 @@ class Store(context: Context) {
         get() = prefs.getString("last", null)
         set(v) = prefs.edit().putString("last", v).apply()
 
+    /** When this game was last launched from Spool, epoch millis. */
+    fun lastLaunch(pkg: String) = prefs.getLong("launch_$pkg", 0L)
+    fun markLaunch(pkg: String) = prefs.edit().putLong("launch_$pkg", System.currentTimeMillis()).apply()
+
     val playDays: Set<String> get() = prefs.getStringSet("days", emptySet())!!.toSet()
 
     fun markPlayedToday() {
-        val cutoff = LocalDate.now().minusDays(30).toString()
+        val cutoff = LocalDate.now().minusDays(400).toString()
         val days = playDays.filter { it >= cutoff }.toSet() + LocalDate.now().toString()
         prefs.edit().putStringSet("days", days).apply()
     }
