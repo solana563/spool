@@ -1,10 +1,20 @@
 package com.ubayanda.spool.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
@@ -50,17 +60,27 @@ fun SpoolApp(
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Orange, surface = Card, background = Ink)) {
         Box(Modifier.fillMaxSize().background(Ink).systemBarsPadding()) {
-            when (tab) {
-                Tab.GAMES -> HomeScreen(
-                    store, library, featured, tick, onPlay,
-                    onOptions = { selected = it.pkg },
-                    onAdd = { picking = true },
-                    onEndSession = onEndSession,
-                    onTab = { tab = it },
-                )
-                Tab.NETWORK -> NetworkScreen(store)
-                Tab.BOOST -> BoostScreen(store, tick, onChanged)
-                Tab.SETUP -> SetupScreen(tick, onChanged)
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(280)) { direction * it / 8 })
+                        .togetherWith(fadeOut(tween(100)))
+                },
+                label = "tabs",
+            ) { shown ->
+                when (shown) {
+                    Tab.GAMES -> HomeScreen(
+                        store, library, featured, tick, onPlay,
+                        onOptions = { selected = it.pkg },
+                        onAdd = { picking = true },
+                        onEndSession = onEndSession,
+                        onTab = { tab = it },
+                    )
+                    Tab.NETWORK -> NetworkScreen(store)
+                    Tab.BOOST -> BoostScreen(store, tick, onChanged)
+                    Tab.SETUP -> SetupScreen(tick, onChanged)
+                }
             }
 
             // Floating tab bar with a separate "play" orb
@@ -70,29 +90,39 @@ fun SpoolApp(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlassBox(shape = CircleShape, color = Color(0xEE222222)) {
-                    Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(
-                            Tab.GAMES to rememberVectorPainter(Icons.Filled.Home),
-                            Tab.NETWORK to painterResource(R.drawable.ic_network),
-                            Tab.BOOST to rememberVectorPainter(Icons.Filled.Star),
-                            Tab.SETUP to rememberVectorPainter(Icons.Filled.Settings),
-                        ).forEach { (item, icon) ->
-                            GlassBox(
-                                Modifier.size(width = 58.dp, height = 48.dp),
-                                color = if (tab == item) Glass else Color.Transparent,
-                                onClick = { tab = item },
-                            ) { Icon(icon, item.name, tint = if (tab == item) Orange else Color.White) }
+                    val pill by animateDpAsState(
+                        (tab.ordinal * 62).dp, // tab width plus gap
+                        spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+                        label = "pill",
+                    )
+                    Box(Modifier.padding(6.dp)) {
+                        Box(
+                            Modifier.offset(x = pill).size(width = 58.dp, height = 48.dp)
+                                .clip(CircleShape).background(Glass)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(
+                                Tab.GAMES to rememberVectorPainter(Icons.Filled.Home),
+                                Tab.NETWORK to painterResource(R.drawable.ic_network),
+                                Tab.BOOST to rememberVectorPainter(Icons.Filled.Star),
+                                Tab.SETUP to rememberVectorPainter(Icons.Filled.Settings),
+                            ).forEach { (item, icon) ->
+                                GlassBox(
+                                    Modifier.size(width = 58.dp, height = 48.dp),
+                                    color = Color.Transparent,
+                                    onClick = { tab = item },
+                                ) { Icon(icon, item.name, tint = if (tab == item) Orange else Color.White) }
+                            }
                         }
                     }
                 }
-                Box(
+                GlassBox(
                     Modifier.size(62.dp).clip(CircleShape)
                         .background(Brush.verticalGradient(listOf(Orange, Pink))),
-                    contentAlignment = Alignment.Center,
+                    color = Color.Transparent,
+                    onClick = { featured?.let(onPlay) },
                 ) {
-                    GlassBox(Modifier.fillMaxSize(), color = Color.Transparent, onClick = { featured?.let(onPlay) }) {
-                        Icon(Icons.Filled.PlayArrow, "Boost and play last game", tint = Ink, modifier = Modifier.size(32.dp))
-                    }
+                    Icon(Icons.Filled.PlayArrow, "Boost and play last game", tint = Ink, modifier = Modifier.size(32.dp))
                 }
             }
 
@@ -103,13 +133,20 @@ fun SpoolApp(
             }
             if (picking) AddGameDialog(store, apps, library, onChanged) { picking = false }
 
-            if (launching != null) {
+            // Keep the name on screen while the overlay fades out.
+            var boosting by remember { mutableStateOf("") }
+            if (launching != null) boosting = launching
+            AnimatedVisibility(
+                visible = launching != null,
+                enter = fadeIn(tween(150)) + scaleIn(tween(350, easing = OutBack), initialScale = 0.85f),
+                exit = fadeOut(tween(200)),
+            ) {
                 Box(Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
-                    GlassBox(shape = RoundedCornerShape(28.dp)) {
-                        Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Label("BOOSTING", size = 26.sp, color = Orange, bold = true)
-                            Label(launching, color = Muted)
-                        }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BoostSpinner()
+                        Spacer(Modifier.height(20.dp))
+                        Label("BOOSTING", size = 26.sp, color = Orange, bold = true)
+                        Label(boosting, color = Muted)
                     }
                 }
             }

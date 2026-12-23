@@ -1,18 +1,27 @@
 package com.ubayanda.spool.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +66,22 @@ fun GlassBox(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    var m = modifier.clip(shape).background(color).border(1.dp, GlassEdge, shape)
-    if (onClick != null) m = m.clickable(onClick = onClick)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) 0.91f else 1f,
+        spring(dampingRatio = 0.35f, stiffness = Spring.StiffnessMedium),
+        label = "press",
+    )
+    var m = Modifier
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .then(modifier)
+        .clip(shape).background(color).border(1.dp, GlassEdge, shape)
+    if (onClick != null) {
+        m = m.clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick)
+    }
     Box(m, contentAlignment = Alignment.Center, content = content)
 }

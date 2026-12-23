@@ -74,17 +74,17 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Label(
+            Entrance(0, Modifier.fillMaxWidth()) { Label(
                 "𝙎𝙥𝙤𝙤𝙡",
                 Modifier.fillMaxWidth().wrapContentWidth().clearAndSetSemantics { contentDescription = "Spool" },
                 size = 34.sp,
-            )
+            ) }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Orb(if (saver) "ON" else "OFF", "saver", if (saver) Orange else Lime)
-                Orb(if (dnd) "ON" else "OFF", "quiet", Pink)
-                Orb(network.internet.lastMs?.toString() ?: "--", "ms ping", Card)
+                Entrance(1) { Orb(if (saver) "ON" else "OFF", "saver", if (saver) Orange else Lime) }
+                Entrance(2) { Orb(if (dnd) "ON" else "OFF", "quiet", Pink) }
+                Entrance(3) { Orb(network.internet.lastMs?.toString() ?: "--", "ms ping", Card) }
             }
         }
         if (active) item {
@@ -92,10 +92,10 @@ fun HomeScreen(
                 Label("Boost is on. Tap to end and restore", Modifier.padding(14.dp), color = Ink, bold = true)
             }
         }
-        item { Featured(featured, featured?.let { stats[it.pkg] }, onPlay, onOptions, onAdd) }
-        item { WeekCard(store, tick, onAdd) }
+        item { Entrance(3) { Featured(featured, featured?.let { stats[it.pkg] }, onPlay, onOptions, onAdd) } }
+        item { Entrance(4) { WeekCard(store, tick, onAdd) } }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Entrance(5) { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Half(
                     "Shizuku", when (shizuku) {
                         ShizukuShell.State.READY -> "deep boost ready"
@@ -114,12 +114,16 @@ fun HomeScreen(
                     },
                     Pink, Modifier.weight(1f),
                 ) { onTab(Tab.BOOST) }
-            }
+            } }
         }
         item { Label("Library  ${library.size}", Modifier.padding(top = 8.dp), size = 20.sp, bold = true) }
         items(library.chunked(3)) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { game -> Tile(game, stats[game.pkg], Modifier.weight(1f), onPlay, onOptions) }
+                row.forEachIndexed { column, game ->
+                    Entrance(6 + column, Modifier.weight(1f)) {
+                        Tile(game, stats[game.pkg], Modifier.fillMaxWidth(), onPlay, onOptions)
+                    }
+                }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
@@ -225,7 +229,8 @@ private fun WeekCard(store: Store, tick: Int, onAdd: () -> Unit) {
                             // Lit flame for the current streak, grey for an older one.
                             Image(
                                 painterResource(if (key in streak) R.drawable.ic_flame else R.drawable.ic_flame_off),
-                                "Played", Modifier.size(26.dp),
+                                "Played",
+                                if (key in streak) Modifier.size(26.dp).flicker(i.toInt()) else Modifier.size(26.dp),
                             )
                         } else {
                             Label("${day.dayOfMonth}")

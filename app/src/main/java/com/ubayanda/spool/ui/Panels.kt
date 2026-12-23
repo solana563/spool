@@ -69,9 +69,9 @@ private fun switchColors() = SwitchDefaults.colors(
 fun BoostScreen(store: Store, tick: Int, onChanged: () -> Unit) {
     val ready = remember(tick) { ShizukuShell.state() == ShizukuShell.State.READY }
     Page("Boost") {
-        Option.entries.forEach { option ->
+        Option.entries.forEachIndexed { index, option ->
             var on by remember(option, tick) { mutableStateOf(store.enabled(option)) }
-            Panel {
+            Entrance(index) { Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
                         Label(option.title, size = 16.sp, bold = true)
@@ -80,7 +80,7 @@ fun BoostScreen(store: Store, tick: Int, onChanged: () -> Unit) {
                     }
                     Switch(on, { on = it; store.setEnabled(option, it); onChanged() }, colors = switchColors())
                 }
-            }
+            } }
         }
         if (BoostEngine.lastReport.isNotEmpty()) Panel {
             Label("Last boost report", size = 16.sp, bold = true)
