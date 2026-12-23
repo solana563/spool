@@ -5,6 +5,7 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.VpnService
 import android.app.NotificationManager
 import android.os.Build
 import android.provider.Settings
@@ -56,7 +57,7 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun switchColors() = SwitchDefaults.colors(
+internal fun switchColors() = SwitchDefaults.colors(
     checkedThumbColor = androidx.compose.ui.graphics.Color.White,
     checkedTrackColor = Orange,
     checkedBorderColor = Orange,
@@ -68,6 +69,12 @@ private fun switchColors() = SwitchDefaults.colors(
 @Composable
 fun BoostScreen(store: Store, tick: Int, onChanged: () -> Unit) {
     val ready = remember(tick) { ShizukuShell.state() == ShizukuShell.State.READY }
+    val context = LocalContext.current
+    var choosing by remember { mutableStateOf(false) }
+    val vpnConsent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { onChanged() }
+    val needsVpnConsent = remember(tick) { VpnService.prepare(context) != null }
+
+    if (choosing) OnlineAppsDialog(store) { choosing = false }
     Page("Boost") {
         Option.entries.forEachIndexed { index, option ->
             var on by remember(option, tick) { mutableStateOf(store.enabled(option)) }
@@ -79,6 +86,21 @@ fun BoostScreen(store: Store, tick: Int, onChanged: () -> Unit) {
                         if (option.needsShizuku && !ready) Label("Needs Shizuku", size = 12.sp, color = Orange)
                     }
                     Switch(on, { on = it; store.setEnabled(option, it); onChanged() }, colors = switchColors())
+                }
+                if (option == Option.BLOCK_NETWORK && on) {
+                    Spacer(Modifier.height(10.dp))
+                    Chip("Choose apps to keep online", false) { choosing = true }
+                    if (needsVpnConsent) {
+                        Spacer(Modifier.height(10.dp))
+                        Label(
+                            "Used when Shizuku's firewall isn't available. Traffic is dropped on the phone, not sent anywhere.",
+                            size = 12.sp, color = Muted,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Chip("Allow VPN fallback", false) {
+                            VpnService.prepare(context)?.let { vpnConsent.launch(it) }
+                        }
+                    }
                 }
             } }
         }

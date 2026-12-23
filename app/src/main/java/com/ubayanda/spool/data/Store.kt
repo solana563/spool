@@ -2,6 +2,7 @@ package com.ubayanda.spool.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.ubayanda.spool.boost.BlockList
 import com.ubayanda.spool.net.DnsChoice
 import java.time.LocalDate
 
@@ -13,6 +14,7 @@ enum class Option(val title: String, val detail: String, val needsShizuku: Boole
     REFRESH("Lock max refresh rate", "Holds the screen at its highest Hz.", true, true),
     KILL_APPS("Clear background apps", "Closes cached apps to free memory.", true, true),
     SCANNING("Stop Wi-Fi and Bluetooth scanning", "Reduces ping spikes caused by location scans.", true, true),
+    BLOCK_NETWORK("Block background internet", "Stops other apps using your connection while you play. Their messages arrive afterwards.", false, false),
 }
 
 class Store(context: Context) {
@@ -54,6 +56,11 @@ class Store(context: Context) {
     var sessionDns: String?
         get() = prefs.getString("dns_session", null)
         set(v) { prefs.edit().putString("dns_session", v).commit() }
+
+    /** Apps that keep their internet while others are blocked. */
+    var onlineApps: Set<String>
+        get() = prefs.getStringSet("online", BlockList.DEFAULT_ONLINE)!!.toSet()
+        set(v) = prefs.edit().putStringSet("online", v).apply()
 
     var added: Set<String>
         get() = prefs.getStringSet("added", emptySet())!!.toSet()

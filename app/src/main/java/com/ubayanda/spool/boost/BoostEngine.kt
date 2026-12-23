@@ -15,6 +15,7 @@ import com.ubayanda.spool.data.planGameMode
 import com.ubayanda.spool.net.DnsBenchmark
 import com.ubayanda.spool.net.DnsChoice
 import com.ubayanda.spool.net.DnsProviders
+import com.ubayanda.spool.vpn.SpoolVpnService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +72,8 @@ object BoostEngine {
             steps += Step("Deep boost skipped", false, "Shizuku is not ready (see Setup)")
             if (store.dnsChoice != DnsChoice.OFF) steps += Step("Gaming DNS", false, "Needs Shizuku")
         }
+        // Works without Shizuku too, through the VPN fallback.
+        if (wanted(Option.BLOCK_NETWORK)) steps += Firewall.block(app, store, pkg)
         lastReport = steps
         steps
     }
@@ -118,6 +121,11 @@ object BoostEngine {
                 }
                 key == "gamemode" -> {
                     ShizukuShell.run(app, "cmd game reset $old; cmd game mode standard $old").code != -1
+                }
+                key == Firewall.KEY_FIREWALL -> Firewall.unblock(app, old)
+                key == Firewall.KEY_VPN -> {
+                    SpoolVpnService.stop(app)
+                    true
                 }
                 key.startsWith("set:") -> {
                     val (_, table, name) = key.split(':')
