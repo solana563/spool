@@ -232,7 +232,7 @@ fun GameSheet(
 }
 
 @Composable
-private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
+internal fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
     GlassBox(color = if (on) Lime else Glass, onClick = onClick) {
         Label(text, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), color = if (on) Ink else androidx.compose.ui.graphics.Color.White)
     }

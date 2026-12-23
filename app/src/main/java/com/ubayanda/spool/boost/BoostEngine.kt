@@ -12,9 +12,13 @@ import com.ubayanda.spool.data.Option
 import com.ubayanda.spool.data.Profile
 import com.ubayanda.spool.data.Store
 import com.ubayanda.spool.data.planGameMode
+import com.ubayanda.spool.net.DnsBenchmark
+import com.ubayanda.spool.net.DnsChoice
+import com.ubayanda.spool.net.DnsProviders
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,10 +64,12 @@ object BoostEngine {
             }
             if (wanted(Option.KILL_APPS)) steps += shell(app, "Background apps cleared", "am kill-all")
             steps += gameMode(app, store, pkg, profile)
+            if (store.dnsChoice != DnsChoice.OFF) steps += gamingDns(app, store)
         } else {
             val saver = (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
             if (saver) steps += Step("Battery saver is ON", false, "Turn it off in quick settings, or set up Shizuku")
             steps += Step("Deep boost skipped", false, "Shizuku is not ready (see Setup)")
+            if (store.dnsChoice != DnsChoice.OFF) steps += Step("Gaming DNS", false, "Needs Shizuku")
         }
         lastReport = steps
         steps
@@ -89,7 +95,14 @@ object BoostEngine {
 
     private suspend fun restoreLocked(app: Context) {
         val store = Store(app)
-        for (key in store.snapshotKeys()) {
+        restoreKeys(app, store, store.snapshotKeys())
+        store.sessionActive = false
+        store.sessionGame = null
+        store.sessionDns = null
+    }
+
+    private suspend fun restoreKeys(app: Context, store: Store, keys: List<String>) {
+        for (key in keys) {
             val old = store.recall(key) ?: continue
             val done = when {
                 key == "dnd" -> {
@@ -117,8 +130,43 @@ object BoostEngine {
             // Anything that failed (e.g. Shizuku stopped) stays saved and is retried next time.
             if (done) store.forget(key)
         }
-        store.sessionActive = false
-        store.sessionGame = null
+    }
+
+    /** Switches Private DNS, but only to a server that has just answered. */
+    private suspend fun gamingDns(app: Context, store: Store): List<Step> {
+        val candidates = DnsProviders.candidates(store.dnsChoice, store.customDns)
+        if (candidates.isEmpty()) return listOf(Step("Gaming DNS", false, "Enter a valid custom hostname"))
+        val best = DnsBenchmark.run(candidates).first()
+        val millis = best.millis
+            ?: return listOf(Step("Gaming DNS", false, "No answer on this network, DNS left unchanged"))
+
+        // Name first, so the mode never points at an empty or old server.
+        val name = setting(
+            app, store, "DNS: ${best.provider.name} ($millis ms)",
+            "global", "private_dns_specifier", best.provider.host,
+        )
+        if (!name.ok) return listOf(name)
+        store.sessionDns = best.provider.host
+        return listOf(name, setting(app, store, "Private DNS on", "global", "private_dns_mode", "hostname"))
+    }
+
+    /**
+     * Some networks block Private DNS, which would cut off the internet mid-game.
+     * Call after a network change; puts the old DNS back if ours stops answering.
+     */
+    suspend fun guardDns(context: Context) = mutex.withLock {
+        val app = context.applicationContext
+        val store = Store(app)
+        val host = store.sessionDns ?: return@withLock
+        val provider = DnsProviders.all(host).firstOrNull { it.host == host }
+            ?: return@withLock
+        if (DnsBenchmark.probe(provider) != null) return@withLock
+        delay(2000)
+        if (DnsBenchmark.probe(provider) != null) return@withLock
+
+        restoreKeys(app, store, store.snapshotKeys().filter { "private_dns" in it })
+        store.sessionDns = null
+        lastReport = lastReport + Step("Gaming DNS removed", false, "It stopped answering on this network")
     }
 
     private fun dnd(app: Context, store: Store): Step {

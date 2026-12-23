@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import com.ubayanda.spool.MainActivity
@@ -27,6 +29,8 @@ class BoostService : Service() {
     private var watcher: Job? = null
     private var readout: Job? = null
     private var monitoring = false
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var dnsCheck: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -41,6 +45,7 @@ class BoostService : Service() {
             }
         } else {
             showNetwork()
+            watchDns()
             watch()
         }
         return START_NOT_STICKY
@@ -69,6 +74,22 @@ class BoostService : Service() {
             BoostEngine.restore(this@BoostService)
             stopSelf()
         }
+    }
+
+    /** Re-checks the gaming DNS whenever the phone moves to another network. */
+    private fun watchDns() {
+        if (networkCallback != null) return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                dnsCheck?.cancel()
+                dnsCheck = scope.launch {
+                    delay(3000)
+                    BoostEngine.guardDns(this@BoostService)
+                }
+            }
+        }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+        networkCallback = callback
     }
 
     /** Live ping in the session notification, refreshed every few seconds. */
@@ -123,6 +144,7 @@ class BoostService : Service() {
     }
 
     override fun onDestroy() {
+        networkCallback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         scope.cancel()
         if (monitoring) NetworkMonitor.release()
         super.onDestroy()

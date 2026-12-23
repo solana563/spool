@@ -2,6 +2,7 @@ package com.ubayanda.spool.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.ubayanda.spool.net.DnsChoice
 import java.time.LocalDate
 
 enum class Option(val title: String, val detail: String, val needsShizuku: Boolean, val default: Boolean) {
@@ -40,6 +41,19 @@ class Store(context: Context) {
     fun setAppliedGame(pkg: String, signature: String?) {
         prefs.edit().putString("applied_$pkg", signature).commit()
     }
+
+    var dnsChoice: DnsChoice
+        get() = DnsChoice.entries.firstOrNull { it.name == prefs.getString("dns", null) } ?: DnsChoice.OFF
+        set(v) = prefs.edit().putString("dns", v.name).apply()
+
+    var customDns: String
+        get() = prefs.getString("dns_custom", "")!!
+        set(v) = prefs.edit().putString("dns_custom", v).apply()
+
+    /** The server switched to for the current session, watched in case it stops answering. */
+    var sessionDns: String?
+        get() = prefs.getString("dns_session", null)
+        set(v) { prefs.edit().putString("dns_session", v).commit() }
 
     var added: Set<String>
         get() = prefs.getStringSet("added", emptySet())!!.toSet()

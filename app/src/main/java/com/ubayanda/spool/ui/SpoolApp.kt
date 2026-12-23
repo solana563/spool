@@ -58,7 +58,7 @@ fun SpoolApp(
                     onEndSession = onEndSession,
                     onTab = { tab = it },
                 )
-                Tab.NETWORK -> NetworkScreen()
+                Tab.NETWORK -> NetworkScreen(store)
                 Tab.BOOST -> BoostScreen(store, tick, onChanged)
                 Tab.SETUP -> SetupScreen(tick, onChanged)
             }
