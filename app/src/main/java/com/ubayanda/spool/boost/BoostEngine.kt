@@ -5,11 +5,17 @@ import android.content.ContentResolver
 import android.content.Context
 import android.os.Build
 import android.os.PowerManager
+import android.provider.Settings
 import android.view.Display
 import android.hardware.display.DisplayManager
 import com.ubayanda.spool.data.Option
 import com.ubayanda.spool.data.Profile
 import com.ubayanda.spool.data.Store
+import com.ubayanda.spool.data.planGameMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -30,27 +36,29 @@ object BoostEngine {
         store.sessionGame = pkg
         store.sessionActive = true
         val steps = mutableListOf<Step>()
+        fun wanted(option: Option) = store.enabled(option) && profile.allows(option)
+        steps += Step("${profile.mode.title} profile", true)
 
         if (store.enabled(Option.DND)) steps += dnd(app, store)
         if (store.enabled(Option.SYNC)) steps += pauseSync(store)
 
         val shizuku = ShizukuShell.state() == ShizukuShell.State.READY
         if (shizuku) {
-            if (store.enabled(Option.BATTERY_SAVER)) {
+            if (wanted(Option.BATTERY_SAVER)) {
                 steps += setting(app, store, "Battery saver off", "global", "low_power", "0")
                 steps += setting(app, store, "Sticky saver off", "global", "low_power_sticky", "0")
                 steps += shell(app, "Adaptive saver off", "cmd power set-adaptive-power-saver-enabled false")
             }
-            if (store.enabled(Option.REFRESH)) {
+            if (wanted(Option.REFRESH)) {
                 val hz = maxRefresh(app)
                 steps += setting(app, store, "Peak refresh $hz Hz", "system", "peak_refresh_rate", "$hz")
                 steps += setting(app, store, "Minimum refresh $hz Hz", "system", "min_refresh_rate", "$hz")
             }
-            if (store.enabled(Option.SCANNING)) {
+            if (wanted(Option.SCANNING)) {
                 steps += setting(app, store, "Wi-Fi scanning off", "global", "wifi_scan_always_enabled", "0")
                 steps += setting(app, store, "Bluetooth scanning off", "global", "ble_scan_always_enabled", "0")
             }
-            if (store.enabled(Option.KILL_APPS)) steps += shell(app, "Background apps cleared", "am kill-all")
+            if (wanted(Option.KILL_APPS)) steps += shell(app, "Background apps cleared", "am kill-all")
             steps += gameMode(app, store, pkg, profile)
         } else {
             val saver = (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
@@ -59,6 +67,22 @@ object BoostEngine {
         }
         lastReport = steps
         steps
+    }
+
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Returns a game to Android's defaults, if Spool ever changed it. */
+    fun clearGame(context: Context, pkg: String) {
+        val app = context.applicationContext
+        background.launch {
+            mutex.withLock {
+                val store = Store(app)
+                if (store.appliedGame(pkg) != null) {
+                    val result = ShizukuShell.run(app, "cmd game reset $pkg; cmd game mode standard $pkg")
+                    if (result.code != -1) store.setAppliedGame(pkg, null)
+                }
+            }
+        }
     }
 
     suspend fun restore(context: Context) = mutex.withLock { restoreLocked(context.applicationContext) }
@@ -129,26 +153,35 @@ object BoostEngine {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return listOf(Step("Game mode", false, "Needs Android 12 or newer"))
         }
-        if (!p.performanceMode && p.scale == 100 && p.fps == 0) return emptyList()
-        store.remember("gamemode", pkg)
+        val canOverride = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val boot = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        val plan = planGameMode(pkg, p, store.appliedGame(pkg), boot, canOverride)
+
         val steps = mutableListOf<Step>()
-        if (p.scale != 100 || p.fps != 0) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val args = buildString {
-                    append("--mode 2")
-                    if (p.scale != 100) append(" --downscale ${p.scale / 100f}")
-                    if (p.fps != 0) append(" --fps ${p.fps}")
-                }
-                val label = "Scale ${p.scale}%" + if (p.fps != 0) ", ${p.fps} FPS cap" else ""
-                // The game must restart to pick up a new render size.
-                ShizukuShell.run(app, "am force-stop $pkg")
-                steps += shell(app, label, "cmd game set $args $pkg")
-            } else {
-                steps += Step("Scale / FPS cap", false, "Needs Android 13 or newer")
-            }
+        if (p.hasOverride && !canOverride) {
+            steps += Step("Scale / FPS cap", false, "Needs Android 13 or newer")
         }
-        if (p.performanceMode) steps += shell(app, "Performance game mode", "cmd game mode performance $pkg")
-        return steps
+        if (plan.commands.isEmpty()) {
+            if (plan.signature != null) steps += Step("Game settings already in place", true)
+            return steps
+        }
+
+        // Only a changed resolution or FPS cap closes the game, and only if it is open.
+        if (plan.restart && ShizukuShell.run(app, "pidof $pkg").code == 0) {
+            steps += shell(app, "Game restarted for new settings", "am force-stop $pkg")
+        }
+        val results = plan.commands.map { command ->
+            val label = when {
+                command.startsWith("cmd game reset") -> "Old resolution removed"
+                command.startsWith("cmd game set") ->
+                    "Scale ${p.scale}%" + if (p.fps != 0) ", ${p.fps} FPS cap" else ""
+                else -> "${p.mode.title} game mode"
+            }
+            shell(app, label, command)
+        }
+        // Forget a failed apply so it is tried again next launch.
+        if (results.all { it.ok }) store.setAppliedGame(pkg, plan.signature)
+        return steps + results
     }
 
     fun maxRefresh(context: Context): Int {

@@ -17,7 +17,7 @@ import rikka.shizuku.Shizuku
 data class ShellResult(val code: Int, val output: String) {
     // Some "cmd" tools exit 0 on failure, so check the text as well.
     val ok: Boolean
-        get() = code == 0 && listOf("Exception", "Unknown command", "Error:", "not found", "denied")
+        get() = code == 0 && listOf("Exception", "Unknown command", "Error:", "not found", "denied", "not supported")
             .none { output.contains(it, ignoreCase = true) }
 }
 

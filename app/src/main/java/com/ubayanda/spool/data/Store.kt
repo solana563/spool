@@ -4,9 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import java.time.LocalDate
 
-/** Per-game tuning. scale = render resolution percent, fps = cap (0 = no override). */
-data class Profile(val performanceMode: Boolean = true, val scale: Int = 100, val fps: Int = 0)
-
 enum class Option(val title: String, val detail: String, val needsShizuku: Boolean, val default: Boolean) {
     DND("Do Not Disturb", "Silences notifications and calls. Alarms and game audio still play.", false, true),
     REJECT_CALLS("Reject calls", "Hangs up incoming calls so they can't interrupt. Off by default.", false, false),
@@ -25,16 +22,24 @@ class Store(context: Context) {
     fun setEnabled(option: Option, on: Boolean) = prefs.edit().putBoolean("opt_${option.name}", on).apply()
 
     fun profile(pkg: String) = Profile(
-        prefs.getBoolean("perf_$pkg", true),
+        BoostMode.entries.firstOrNull { it.name == prefs.getString("mode_$pkg", null) }
+            // Carry over the old on/off "Performance mode" switch.
+            ?: if (prefs.getBoolean("perf_$pkg", true)) BoostMode.COMPETITIVE else BoostMode.BALANCED,
         prefs.getInt("scale_$pkg", 100),
         prefs.getInt("fps_$pkg", 0),
     )
 
     fun saveProfile(pkg: String, p: Profile) = prefs.edit()
-        .putBoolean("perf_$pkg", p.performanceMode)
+        .putString("mode_$pkg", p.mode.name)
         .putInt("scale_$pkg", p.scale)
         .putInt("fps_$pkg", p.fps)
         .apply()
+
+    /** What Spool last told Android about this game (see planGameMode). */
+    fun appliedGame(pkg: String): String? = prefs.getString("applied_$pkg", null)
+    fun setAppliedGame(pkg: String, signature: String?) {
+        prefs.edit().putString("applied_$pkg", signature).commit()
+    }
 
     var added: Set<String>
         get() = prefs.getStringSet("added", emptySet())!!.toSet()

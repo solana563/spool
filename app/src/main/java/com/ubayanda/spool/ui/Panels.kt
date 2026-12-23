@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ubayanda.spool.boost.BoostEngine
 import com.ubayanda.spool.boost.ShizukuShell
+import com.ubayanda.spool.data.BoostMode
 import com.ubayanda.spool.data.Game
 import com.ubayanda.spool.data.Option
 import com.ubayanda.spool.data.PlayStats
@@ -189,30 +190,37 @@ fun GameSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Label(game.label, size = 24.sp, bold = true)
-            Label("These need Shizuku. A game can ignore or block them.", size = 12.sp, color = Muted)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Label("Performance mode", Modifier.weight(1f))
-                Switch(
-                    profile.performanceMode, { update(profile.copy(performanceMode = it)) },
-                    colors = switchColors(),
+            Label("Game modes need Shizuku. A game can ignore or block them.", size = 12.sp, color = Muted)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BoostMode.entries.forEach { mode ->
+                    Chip(mode.title, profile.mode == mode) { update(profile.copy(mode = mode)) }
+                }
+            }
+            Label(profile.mode.detail, size = 12.sp, color = Muted)
+            if (profile.mode != BoostMode.BALANCED) {
+                Label("Render resolution (lower = more FPS, Android 13+)")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(100, 90, 80, 70, 60, 50).forEach { s ->
+                        Chip("$s%", profile.scale == s) { update(profile.copy(scale = s)) }
+                    }
+                }
+                Label("FPS cap (limits only, cannot raise a game's own maximum)")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (listOf(0, 30, 60, 90, 120, 144).filter { it <= maxHz }).forEach { f ->
+                        Chip(if (f == 0) "No cap" else "$f", profile.fps == f) { update(profile.copy(fps = f)) }
+                    }
+                }
+                Label(
+                    "These stay on the game, even outside Spool, until you set 100% and No cap.",
+                    size = 12.sp, color = Muted,
                 )
-            }
-            Label("Render resolution (lower = more FPS, Android 13+)")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(100, 90, 80, 70, 60, 50).forEach { s ->
-                    Chip("$s%", profile.scale == s) { update(profile.copy(scale = s)) }
-                }
-            }
-            Label("FPS cap (limits only, cannot raise a game's own maximum)")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (listOf(0, 30, 60, 90, 120, 144).filter { it <= maxHz }).forEach { f ->
-                    Chip(if (f == 0) "No cap" else "$f", profile.fps == f) { update(profile.copy(fps = f)) }
-                }
             }
             GlassBox(Modifier.fillMaxWidth(), color = Orange, onClick = onPlay) {
                 Label("Boost and play", Modifier.padding(14.dp), color = Ink, bold = true)
             }
             GlassBox(Modifier.fillMaxWidth(), onClick = {
+                // Don't leave a lowered resolution behind on a game Spool no longer manages.
+                BoostEngine.clearGame(context, game.pkg)
                 store.hidden = store.hidden + game.pkg
                 store.added = store.added - game.pkg
                 onChanged()
